@@ -7,7 +7,6 @@ import {
   ExternalIcon,
   LinkIcon,
 } from '../components/Icons';
-import EmbedPlayer from '../components/EmbedPlayer';
 import Player from '../components/Player';
 import ThumbImage from '../components/ThumbImage';
 import { useToast } from '../components/Toast';
@@ -36,7 +35,7 @@ import type {
   VideoInfo,
 } from '../types';
 
-type WatchStatus = 'loading' | 'loaded' | 'embed' | 'unavailable' | 'error';
+type WatchStatus = 'loading' | 'loaded' | 'unavailable' | 'error';
 
 interface PoolState {
   query: string;
@@ -125,9 +124,6 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
         if (data.format) {
           setFormat(data.format);
           setStatus('loaded');
-        } else if (data.playback === 'embed') {
-          setFormat(null);
-          setStatus('embed');
         } else {
           setFormat(null);
           setError('Video found, but not available to watch');
@@ -157,7 +153,7 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
   const viewsText = formatViews(metadata?.viewCount);
   const dateText = formatDate(metadata?.publishedAt);
   const durationLabel = live ? 'LIVE' : resolvedDuration > 0 ? formatClock(resolvedDuration) : null;
-  const formatLabel = status === 'embed' ? null : formatFormatLabel(format);
+  const formatLabel = formatFormatLabel(format);
   const youtubeUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
   const backTo = sourceQuery ? searchPath(sourceQuery) : '/';
   const backLabel = sourceQuery ? `Back to “${sourceQuery}”` : 'Back to home';
@@ -236,15 +232,6 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
         format={format}
         captions={captions}
         onError={handlePlaybackError}
-      />
-    );
-  } else if (status === 'embed') {
-    playerArea = (
-      <EmbedPlayer
-        key={`${videoId}-embed-${retryNonce}`}
-        videoId={videoId}
-        title={title || 'Untitled video'}
-        initialTime={initialTime}
       />
     );
   } else {
@@ -390,9 +377,7 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
           <span className="note-dot" aria-hidden="true" />
           <span>
             No feed, comments, or autoplay. Up next comes only from the search you came from.
-            {status === 'embed'
-              ? ' Played by the embedded YouTube player.'
-              : formatLabel ? ` Streamed as ${formatLabel}.` : ''}
+            {formatLabel ? ` Streamed as ${formatLabel}.` : ''}
           </span>
         </p>
       </div>
