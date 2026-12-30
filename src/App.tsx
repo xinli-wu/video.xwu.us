@@ -1,58 +1,70 @@
-import { useMediaQuery } from '@mui/material';
-import CssBaseline from '@mui/material/CssBaseline';
-import { createTheme, ThemeProvider, type PaletteMode } from '@mui/material/styles';
-import { useEffect, useMemo, useState } from 'react';
-import { Route, Routes } from 'react-router';
+import { lazy, Suspense } from 'react';
+import { Route, Routes, useLocation } from 'react-router';
 import './App.css';
-import TopBar from './components/TopBar';
-import { ColorModeContext } from './contexts/utilContext';
+import AppFooter from './components/AppFooter';
+import AppHeader from './components/AppHeader';
+import { ToastProvider } from './components/Toast';
 import Home from './pages/Home';
-import SearchResult from './pages/SearchResult';
-import Watch from './pages/Watch';
+import NotFound from './pages/NotFound';
+import { ThemeProvider } from './theme';
 
-function App() {
-  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
-  const preferredMode: PaletteMode = prefersDark ? 'dark' : 'light';
-  const [mode, setMode] = useState<PaletteMode>(preferredMode);
+const SearchResult = lazy(() => import('./pages/SearchResult'));
+const Watch = lazy(() => import('./pages/Watch'));
 
-  useEffect(() => {
-    setMode(preferredMode);
-  }, [preferredMode]);
-
-  const colorMode = useMemo(
-    () => ({
-      toggleColorMode: () => {
-        setMode((prevMode) => (prevMode === 'light' ? 'dark' : 'light'));
-      },
-    }),
-    [],
-  );
-
-  const theme = useMemo(
-    () =>
-      createTheme({
-        palette: {
-          mode,
-        },
-      }),
-    [mode],
-  );
-
+function RouteFallback() {
   return (
-    <div className="App">
-      <ThemeProvider theme={theme}>
-        <ColorModeContext.Provider value={colorMode}>
-          <CssBaseline />
-          <TopBar />
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/search" element={<SearchResult />} />
-            <Route path="/watch" element={<Watch />} />
-          </Routes>
-        </ColorModeContext.Provider>
-      </ThemeProvider>
+    <div className="page" aria-busy="true" aria-label="Loading page">
+      <div className="results-grid" aria-hidden="true">
+        {[0, 1, 2].map((index) => (
+          <div className="sk-card" key={index}>
+            <div className="sk-thumb skeleton" />
+            <div className="sk-lines">
+              <div className="sk-line is-title skeleton w-90" />
+              <div className="sk-line skeleton w-64" />
+              <div className="sk-line skeleton w-40" />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-export default App;
+function AppShell() {
+  const location = useLocation();
+  const screen = location.pathname === '/'
+    ? 'home'
+    : location.pathname === '/search'
+      ? 'search'
+      : location.pathname === '/watch'
+        ? 'watch'
+        : 'notfound';
+
+  return (
+    <div className="app" data-screen={screen}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <AppHeader />
+      <main className="app-main" id="main-content" tabIndex={-1}>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/search" element={<SearchResult />} />
+            <Route path="/watch" element={<Watch />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <AppFooter />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <AppShell />
+      </ToastProvider>
+    </ThemeProvider>
+  );
+}

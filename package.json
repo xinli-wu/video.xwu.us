@@ -14,20 +14,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
-    "@fontsource/roboto": "^6.0.1",
-    "@mui/icons-material": "^9.6.0",
-    "@mui/material": "^9.6.0",
-    "@videojs/themes": "^1.0.1",
     "axios": "^1.23.0",
-    "dayjs": "^1.11.23",
     "html-entities": "^2.6.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.8",
-    "react-siriwave": "^3.1.0",
-    "react-transition-group": "^4.4.5",
     "video.js": "^8.24.2"
   },
   "devDependencies": {

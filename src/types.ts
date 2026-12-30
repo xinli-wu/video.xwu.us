@@ -1,11 +1,19 @@
+export type LiveBroadcastContent = 'live' | 'upcoming' | 'none';
+
 export interface SearchResultItem {
   videoId: string;
   title: string;
   thumbnail: string;
+  channelTitle: string;
+  publishedAt: string;
+  viewCount: number | null;
+  duration: number | null;
+  liveBroadcastContent: LiveBroadcastContent;
 }
 
 export interface SearchResponse {
   items: SearchResultItem[];
+  nextPageToken?: string;
 }
 
 export interface VideoInfo {
@@ -14,6 +22,8 @@ export interface VideoInfo {
   thumbnail: string;
   duration: number;
   author: string;
+  channel: string;
+  isLive: boolean;
 }
 
 export interface VideoFormat {
@@ -22,4 +32,18 @@ export interface VideoFormat {
   mimeType: string;
   width?: number;
   height?: number;
+}
+
+export interface ResolveResponse {
+  info: VideoInfo;
+  format: VideoFormat | null;
+}
+
+export interface ResumeState {
+  videoId: string;
+  title: string;
+  channel: string;
+  poster: string;
+  time: number;
+  duration: number;
 }
