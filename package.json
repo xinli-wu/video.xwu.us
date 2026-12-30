@@ -18,8 +18,7 @@
     "html-entities": "^2.6.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^7.18.8",
-    "video.js": "^8.24.2"
+    "react-router": "^7.18.8"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

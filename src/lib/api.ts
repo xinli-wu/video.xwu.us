@@ -29,6 +29,11 @@ export function thumbnailUrl(url: string): string {
   return `${SERVER_URL}/thumbnail?url=${encodeURIComponent(url)}`;
 }
 
+export function captionTrackUrl(videoId: string, trackId: string): string {
+  const params = new URLSearchParams({ v: videoId, track: trackId });
+  return `${SERVER_URL}/captions?${params.toString()}`;
+}
+
 export function isAbortError(error: unknown): boolean {
   return (
     axios.isCancel(error)

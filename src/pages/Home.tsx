@@ -6,7 +6,7 @@ import ThumbImage from '../components/ThumbImage';
 import { SAMPLE_QUERIES } from '../lib/constants';
 import { clamp, cleanText, formatClock } from '../lib/format';
 import { searchPath, watchPath } from '../lib/links';
-import { getLastQuery, clearRecents, useRecents, useResume } from '../lib/storage';
+import { getLastQuery, clearSearchHistory, useRecents, useResume } from '../lib/storage';
 
 export default function Home() {
   const recents = useRecents();
@@ -140,7 +140,7 @@ export default function Home() {
             <div className="section-head">
               <h2 className="section-title">Recent searches</h2>
               {recents.length > 0 && (
-                <button className="text-btn" type="button" onClick={clearRecents}>
+                <button className="text-btn" type="button" onClick={clearSearchHistory}>
                   Clear
                 </button>
               )}
@@ -166,7 +166,7 @@ export default function Home() {
             )}
             <p className="privacy-line">
               <LockIcon />
-              Kept in this browser only. Clearing them removes every trace.
+              Stored in this browser. Search terms are sent to YouTube to fetch results.
             </p>
           </section>
         )}

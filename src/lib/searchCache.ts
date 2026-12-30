@@ -64,3 +64,12 @@ export function saveLastSearch(
   }
   return entry;
 }
+
+export function clearLastSearch(): void {
+  memory = null;
+  try {
+    window.sessionStorage.removeItem(CACHE_KEY);
+  } catch {
+    /* sessionStorage may be unavailable */
+  }
+}

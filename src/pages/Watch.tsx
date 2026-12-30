@@ -29,6 +29,7 @@ import { searchPath, watchPath } from '../lib/links';
 import { getSearchForQuery, saveLastSearch } from '../lib/searchCache';
 import { getLastQuery, getResume } from '../lib/storage';
 import type {
+  CaptionTrack,
   SearchResultItem,
   VideoFormat,
   VideoInfo,
@@ -99,6 +100,7 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
   const [status, setStatus] = useState<WatchStatus>(videoId ? 'loading' : 'error');
   const [resolvedInfo, setResolvedInfo] = useState<VideoInfo | null>(null);
   const [format, setFormat] = useState<VideoFormat | null>(null);
+  const [captions, setCaptions] = useState<CaptionTrack[]>([]);
   const [error, setError] = useState(videoId ? '' : 'video does not exist');
 
   useEffect(() => {
@@ -112,11 +114,13 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
     setError('');
     setResolvedInfo(null);
     setFormat(null);
+    setCaptions([]);
 
     resolveVideo(videoId, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
         setResolvedInfo(data.info);
+        setCaptions(data.captions ?? []);
         if (data.format) {
           setFormat(data.format);
           setStatus('loaded');
@@ -157,7 +161,7 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
   const initialTime = useMemo(() => {
     const resume = getResume();
     return resume && resume.videoId === videoId ? resume.time : 0;
-  }, [videoId]);
+  }, [videoId, retryNonce]);
 
   useEffect(() => {
     document.title = title ? `${title} · uTube` : 'Watch · uTube';
@@ -226,6 +230,7 @@ function WatchContent({ videoId, qParam }: { videoId: string; qParam: string }) 
         duration={resolvedDuration}
         initialTime={initialTime}
         format={format}
+        captions={captions}
         onError={handlePlaybackError}
       />
     );

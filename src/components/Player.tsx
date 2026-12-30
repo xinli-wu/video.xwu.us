@@ -1,18 +1,17 @@
-import 'video.js/dist/video-js.css';
 import {
-  useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
 } from 'react';
-import videojs from 'video.js';
 import { SERVER_URL } from '../config';
+import { captionTrackUrl } from '../lib/api';
 import { clamp, formatClock, formatFormatLabel } from '../lib/format';
 import { clearResume, saveResume } from '../lib/storage';
-import type { VideoFormat } from '../types';
+import type { CaptionTrack, VideoFormat } from '../types';
 import {
   ExpandIcon,
   MuteIcon,
@@ -22,8 +21,6 @@ import {
 } from './Icons';
 import ThumbImage from './ThumbImage';
 
-type VideoJsPlayer = ReturnType<typeof videojs>;
-
 interface PlayerProps {
   videoId: string;
   title: string;
@@ -32,8 +29,25 @@ interface PlayerProps {
   duration: number;
   initialTime: number;
   format: VideoFormat;
+  captions: CaptionTrack[];
   onError: (message: string) => void;
 }
+
+const getActiveCueLines = (track: TextTrack): string[] => {
+  const cues = track.activeCues;
+  if (!cues || cues.length === 0) return [];
+  const lines: string[] = [];
+  for (let index = 0; index < cues.length; index += 1) {
+    const cue = cues[index] as VTTCue;
+    let text = cue.text ?? '';
+    if (typeof cue.getCueAsHTML === 'function') {
+      text = cue.getCueAsHTML().textContent ?? text;
+    }
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (cleaned) lines.push(cleaned);
+  }
+  return lines;
+};
 
 export default function Player({
   videoId,
@@ -43,12 +57,15 @@ export default function Player({
   duration: durationProp,
   initialTime,
   format,
+  captions,
   onError,
 }: PlayerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  const playerRef = useRef<VideoJsPlayer | null>(null);
+  const captionAreaRef = useRef<HTMLDivElement>(null);
+  const captionButtonRef = useRef<HTMLButtonElement>(null);
+  const captionMenuId = useId();
   const draggingRef = useRef(false);
   const lastSaveRef = useRef(0);
   const errorReportedRef = useRef(false);
@@ -70,21 +87,24 @@ export default function Player({
     clamp(initialTime, 0, Math.max(0, durationProp - 0.1)));
   const [duration, setDuration] = useState(durationProp > 0 ? durationProp : 0);
   const [bufferedRatio, setBufferedRatio] = useState(0);
+  const [activeCaptionId, setActiveCaptionId] = useState<string | null>(null);
+  const [captionLines, setCaptionLines] = useState<string[]>([]);
+  const [captionsOpen, setCaptionsOpen] = useState(false);
+  const [mediaReady, setMediaReady] = useState(false);
 
-  const getDuration = (player?: VideoJsPlayer | null): number => {
-    const activePlayer = player ?? playerRef.current;
-    try {
-      const value = activePlayer?.duration();
-      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        return value;
-      }
-    } catch {
-      /* player is not ready */
+  const activeCaption = captions.find((track) => track.id === activeCaptionId) ?? null;
+  const sourceUrl = `${SERVER_URL}/watch?v=${encodeURIComponent(videoId)}`;
+
+  const getDuration = (video?: HTMLVideoElement | null): number => {
+    const activeVideo = video ?? videoRef.current;
+    const value = activeVideo?.duration;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value;
     }
     return durationRef.current > 0 ? durationRef.current : 0;
   };
 
-  const persistProgress = useCallback((time: number, total: number) => {
+  const persistProgress = (time: number, total: number) => {
     if (total <= 0 || time < 1 || time >= total - 2) return;
     saveResume({
       videoId,
@@ -94,56 +114,121 @@ export default function Player({
       time,
       duration: total,
     });
-  }, [videoId, title, channel, poster]);
+  };
 
-  const seekTo = useCallback((seconds: number) => {
-    const player = playerRef.current;
-    if (!player) return;
-    const total = getDuration(player);
+  const persistLocalProgress = (time: number, total: number) => {
+    if (total <= 0 || time < 1 || time >= total - 2) return;
+    const metadata = metadataRef.current;
+    saveResume({
+      videoId: metadata.videoId,
+      title: metadata.title,
+      channel: metadata.channel,
+      poster: metadata.poster,
+      time,
+      duration: total,
+    });
+  };
+
+  const seekTo = (seconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const total = getDuration(video);
     if (total <= 0) return;
     const next = clamp(seconds, 0, Math.max(0, total - 0.1));
     try {
-      player.currentTime(next);
+      video.currentTime = next;
     } catch {
       return;
     }
     setCurrentTime(next);
     persistProgress(next, total);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [persistProgress]);
+  };
+
+  const applyInitialSeek = () => {
+    if (seekedInitialRef.current) return;
+    const video = videoRef.current;
+    if (!video) return;
+    seekedInitialRef.current = true;
+    const total = getDuration(video);
+    const requested = initialTimeRef.current;
+    if (requested <= 0) return;
+    const start = total > 0 ? clamp(requested, 0, Math.max(0, total - 0.1)) : requested;
+    try {
+      video.currentTime = start;
+    } catch {
+      /* seek is best-effort until metadata arrives */
+    }
+    setCurrentTime(start);
+  };
+
+  const getBufferedRatio = (video: HTMLVideoElement, total: number): number => {
+    if (total <= 0 || video.buffered.length === 0) return 0;
+    let bufferedEnd = 0;
+    for (let index = 0; index < video.buffered.length; index += 1) {
+      bufferedEnd = Math.max(bufferedEnd, video.buffered.end(index));
+    }
+    return clamp(bufferedEnd / total, 0, 1);
+  };
+
+  const updateProgress = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const time = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    const total = getDuration(video);
+    setCurrentTime(time);
+    if (total > 0) setDuration(total);
+    setBufferedRatio(getBufferedRatio(video, total));
+
+    const now = Date.now();
+    if (now - lastSaveRef.current >= 2000) {
+      lastSaveRef.current = now;
+      persistLocalProgress(time, total);
+    }
+  };
 
   useEffect(() => {
-    const videoElement = videoRef.current;
-    if (!videoElement) return;
+    const video = videoRef.current;
+    if (!video) return;
 
-    const player = videojs(videoElement, {
-      autoplay: false,
-      controls: false,
-      responsive: false,
-      fluid: false,
-      preload: 'metadata',
-      playsinline: true,
-      bigPlayButton: false,
-      controlBar: false,
-      sources: [{
-        src: `${SERVER_URL}/watch?v=${encodeURIComponent(videoId)}`,
-        type: format.mimeType,
-      }],
-      userActions: { hotkeys: false, click: false, doubleClick: false },
-    });
-    playerRef.current = player;
+    let activeTrack: TextTrack | null = null;
+    for (let index = 0; index < video.textTracks.length; index += 1) {
+      const meta = captions[index];
+      const selected = Boolean(meta && meta.id === activeCaptionId);
+      video.textTracks[index].mode = selected ? 'hidden' : 'disabled';
+      if (selected) activeTrack = video.textTracks[index];
+    }
 
-    const localDuration = (): number => {
-      try {
-        const value = player.duration();
-        if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
-      } catch {
-        /* not ready */
+    if (!activeTrack) {
+      setCaptionLines([]);
+      return;
+    }
+
+    const track = activeTrack;
+    const updateCues = () => setCaptionLines(getActiveCueLines(track));
+    updateCues();
+    track.addEventListener('cuechange', updateCues);
+    return () => track.removeEventListener('cuechange', updateCues);
+  }, [activeCaptionId, captions, mediaReady]);
+
+  useEffect(() => {
+    if (!captionsOpen) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!captionAreaRef.current?.contains(event.target as Node)) {
+        setCaptionsOpen(false);
       }
-      return durationRef.current > 0 ? durationRef.current : 0;
     };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [captionsOpen]);
 
-    const saveLocalProgress = (time: number, total: number) => {
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    return () => {
+      const total = Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : durationRef.current;
+      const time = Number.isFinite(video.currentTime) ? video.currentTime : 0;
       if (total <= 0 || time < 1 || time >= total - 2) return;
       const metadata = metadataRef.current;
       saveResume({
@@ -155,152 +240,32 @@ export default function Player({
         duration: total,
       });
     };
+  }, []);
 
-    const applyInitialSeek = () => {
-      if (seekedInitialRef.current) return;
-      seekedInitialRef.current = true;
-      const total = localDuration();
-      const requested = initialTimeRef.current;
-      if (requested <= 0) return;
-      const start = total > 0 ? clamp(requested, 0, Math.max(0, total - 0.1)) : requested;
-      try {
-        player.currentTime(start);
-      } catch {
-        /* seek is best-effort until metadata arrives */
-      }
-      setCurrentTime(start);
-    };
-
-    const updateProgress = () => {
-      let time = 0;
-      try {
-        time = player.currentTime() ?? 0;
-      } catch {
-        time = 0;
-      }
-      const total = localDuration();
-      setCurrentTime(time);
-      if (total > 0) setDuration(total);
-
-      let ratio = 0;
-      try {
-        ratio = player.bufferedPercent() ?? 0;
-      } catch {
-        ratio = 0;
-      }
-      setBufferedRatio(clamp(ratio > 1 ? ratio / 100 : ratio, 0, 1));
-
-      const now = Date.now();
-      if (now - lastSaveRef.current >= 2000) {
-        lastSaveRef.current = now;
-        saveLocalProgress(time, total);
-      }
-    };
-
-    player.on('loadedmetadata', () => {
-      const total = localDuration();
-      if (total > 0) setDuration(total);
-      applyInitialSeek();
-    });
-    player.on('durationchange', () => {
-      const total = localDuration();
-      if (total > 0) setDuration(total);
-    });
-    player.on('loadeddata', () => {
-      setHasFrame(true);
-      applyInitialSeek();
-      updateProgress();
-    });
-    player.on('play', () => {
-      setPlaying(true);
-      setBuffering(false);
-    });
-    player.on('playing', () => {
-      setPlaying(true);
-      setBuffering(false);
-      setHasFrame(true);
-    });
-    player.on('pause', () => {
-      setPlaying(false);
-      let time = 0;
-      try {
-        time = player.currentTime() ?? 0;
-      } catch {
-        time = 0;
-      }
-      saveLocalProgress(time, localDuration());
-    });
-    player.on('ended', () => {
-      setPlaying(false);
-      setBuffering(false);
-      seekedInitialRef.current = true;
-      clearResume();
-    });
-    player.on('timeupdate', updateProgress);
-    player.on('progress', updateProgress);
-    player.on('seeked', () => {
-      setHasFrame(true);
-      updateProgress();
-    });
-    player.on('waiting', () => setBuffering(true));
-    player.on('canplay', () => setBuffering(false));
-    player.on('canplaythrough', () => setBuffering(false));
-    player.on('volumechange', () => {
-      setMuted(Boolean(player.muted()));
-    });
-    player.on('error', () => {
-      if (errorReportedRef.current) return;
-      errorReportedRef.current = true;
-      const mediaError = player.error();
-      const message = typeof mediaError?.message === 'string' && mediaError.message
-        ? mediaError.message
-        : 'The video stream could not be loaded.';
-      onErrorRef.current(message);
-    });
-
-    if (player.readyState() >= 1) {
-      applyInitialSeek();
-      updateProgress();
-    }
-
-    return () => {
-      try {
-        const time = player.currentTime() ?? 0;
-        saveLocalProgress(time, localDuration());
-      } catch {
-        /* ignore */
-      }
-      if (!player.isDisposed()) {
-        player.dispose();
-      }
-      playerRef.current = null;
-    };
-  }, [format.mimeType, videoId]);
-
-  const togglePlay = useCallback(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    if (player.paused()) {
-      const total = getDuration(player);
-      if (total > 0 && (player.currentTime() ?? 0) >= total - 0.5) {
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      const total = getDuration(video);
+      if (total > 0 && video.currentTime >= total - 0.5) {
         try {
-          player.currentTime(0);
+          video.currentTime = 0;
         } catch {
           /* ignore */
         }
       }
-      const promise = player.play();
+      const promise = video.play();
       if (promise) void promise.catch(() => {});
     } else {
-      player.pause();
+      video.pause();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  };
 
   const toggleMute = () => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.muted(!player.muted());
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
   };
 
   const toggleFullscreen = () => {
@@ -318,10 +283,10 @@ export default function Player({
   };
 
   const seekFromPointer = (clientX: number) => {
-    const player = playerRef.current;
+    const video = videoRef.current;
     const progress = progressRef.current;
-    if (!player || !progress) return;
-    const total = getDuration(player);
+    if (!video || !progress) return;
+    const total = getDuration(video);
     if (total <= 0) return;
     const rect = progress.getBoundingClientRect();
     if (rect.width <= 0) return;
@@ -351,10 +316,10 @@ export default function Player({
   };
 
   const handleProgressKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const player = playerRef.current;
-    if (!player) return;
-    const total = getDuration(player);
-    const current = player.currentTime() ?? 0;
+    const video = videoRef.current;
+    if (!video) return;
+    const total = getDuration(video);
+    const current = video.currentTime ?? 0;
     const step = event.shiftKey ? 60 : 10;
     if (event.key === 'ArrowRight') {
       event.preventDefault();
@@ -372,6 +337,12 @@ export default function Player({
   };
 
   const handlePlayerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && captionsOpen) {
+      event.preventDefault();
+      setCaptionsOpen(false);
+      captionButtonRef.current?.focus();
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target?.closest('button, [role="slider"]')) return;
     if (event.key === ' ' || event.key === 'k' || event.key === 'K') {
@@ -384,6 +355,73 @@ export default function Player({
     const target = event.target as Element | null;
     if (target?.closest('button, .player-controls')) return;
     if (!playing) togglePlay();
+  };
+
+  const handleLoadedMetadata = () => {
+    const total = getDuration();
+    if (total > 0) setDuration(total);
+    applyInitialSeek();
+    setMediaReady(true);
+  };
+
+  const handleDurationChange = () => {
+    const total = getDuration();
+    if (total > 0) setDuration(total);
+  };
+
+  const handleLoadedData = () => {
+    setHasFrame(true);
+    applyInitialSeek();
+    updateProgress();
+  };
+
+  const handlePlay = () => {
+    setPlaying(true);
+    setBuffering(false);
+  };
+
+  const handlePlaying = () => {
+    setPlaying(true);
+    setBuffering(false);
+    setHasFrame(true);
+  };
+
+  const handlePause = () => {
+    setPlaying(false);
+    const video = videoRef.current;
+    if (video) persistLocalProgress(video.currentTime, getDuration(video));
+  };
+
+  const handleEnded = () => {
+    setPlaying(false);
+    setBuffering(false);
+    seekedInitialRef.current = true;
+    clearResume();
+  };
+
+  const handleSeeked = () => {
+    setHasFrame(true);
+    updateProgress();
+  };
+
+  const handleVideoError = () => {
+    if (errorReportedRef.current) return;
+    errorReportedRef.current = true;
+    const mediaError = videoRef.current?.error;
+    const message = typeof mediaError?.message === 'string' && mediaError.message
+      ? mediaError.message
+      : 'The video stream could not be loaded.';
+    onErrorRef.current(message);
+  };
+
+  const handleVolumeChange = () => {
+    setMuted(Boolean(videoRef.current?.muted));
+  };
+
+  const selectCaption = (trackId: string | null) => {
+    setActiveCaptionId(trackId);
+    setCaptionsOpen(false);
+    captionButtonRef.current?.focus();
   };
 
   const total = duration > 0 ? duration : durationProp;
@@ -404,8 +442,40 @@ export default function Player({
       onClick={handlePlayerClick}
       onKeyDown={handlePlayerKeyDown}
     >
-      <div className="video-js-host">
-        <video ref={videoRef} className="video-js" playsInline />
+      <div className="video-host">
+        <video
+          ref={videoRef}
+          className="player-video"
+          src={sourceUrl}
+          preload="metadata"
+          playsInline
+          crossOrigin="anonymous"
+          onLoadedMetadata={handleLoadedMetadata}
+          onDurationChange={handleDurationChange}
+          onLoadedData={handleLoadedData}
+          onPlay={handlePlay}
+          onPlaying={handlePlaying}
+          onPause={handlePause}
+          onEnded={handleEnded}
+          onTimeUpdate={updateProgress}
+          onProgress={updateProgress}
+          onSeeked={handleSeeked}
+          onWaiting={() => setBuffering(true)}
+          onCanPlay={() => setBuffering(false)}
+          onCanPlayThrough={() => setBuffering(false)}
+          onVolumeChange={handleVolumeChange}
+          onError={handleVideoError}
+        >
+          {captions.map((track) => (
+            <track
+              key={track.id}
+              kind="captions"
+              src={captionTrackUrl(videoId, track.id)}
+              srcLang={track.language}
+              label={track.label}
+            />
+          ))}
+        </video>
       </div>
       <ThumbImage src={poster} alt="" className="player-poster" loading="eager" />
       <div className="player-veil" />
@@ -418,14 +488,26 @@ export default function Player({
           <span className="tune-ring" />
         </div>
       )}
-      <button
-        className="big-play"
-        type="button"
-        onClick={togglePlay}
-        aria-label={playing ? 'Pause' : 'Play'}
-      >
-        {playing ? <PauseIcon /> : <PlayIcon />}
-      </button>
+      {captionLines.length > 0 && (
+        <div className="player-captions" aria-live="off">
+          {captionLines.map((line, index) => (
+            <p key={`${index}-${line}`}>{line}</p>
+          ))}
+        </div>
+      )}
+      {!playing && (
+        <button
+          className="big-play"
+          type="button"
+          onClick={() => {
+            togglePlay();
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+          aria-label="Play"
+        >
+          <PlayIcon />
+        </button>
+      )}
       <div className="player-controls">
         <div
           ref={progressRef}
@@ -473,6 +555,61 @@ export default function Player({
           </span>
           <span className="pc-spacer" />
           {quality && <span className="pc-quality">{quality}</span>}
+          {captions.length > 0 && (
+            <div
+              className="pc-captions"
+              ref={captionAreaRef}
+              onBlur={(event) => {
+                const next = event.relatedTarget as Node | null;
+                if (!next || !event.currentTarget.contains(next)) {
+                  setCaptionsOpen(false);
+                }
+              }}
+            >
+              <button
+                ref={captionButtonRef}
+                className={`pc-btn pc-cc${activeCaption ? ' is-active' : ''}`}
+                type="button"
+                onClick={() => setCaptionsOpen((open) => !open)}
+                aria-label={activeCaption ? `Captions: ${activeCaption.label}` : 'Captions off'}
+                aria-expanded={captionsOpen}
+                aria-controls={captionsOpen ? captionMenuId : undefined}
+                title="Captions"
+              >
+                CC
+              </button>
+              {captionsOpen && (
+                <div
+                  className="pc-caption-menu"
+                  id={captionMenuId}
+                  role="group"
+                  aria-label="Caption tracks"
+                >
+                  <button
+                    className="pc-caption-item"
+                    type="button"
+                    aria-pressed={activeCaptionId === null}
+                    onClick={() => selectCaption(null)}
+                  >
+                    <span>Off</span>
+                    {activeCaptionId === null && <span aria-hidden="true">✓</span>}
+                  </button>
+                  {captions.map((track) => (
+                    <button
+                      className="pc-caption-item"
+                      type="button"
+                      aria-pressed={activeCaptionId === track.id}
+                      key={track.id}
+                      onClick={() => selectCaption(track.id)}
+                    >
+                      <span>{track.label}</span>
+                      {activeCaptionId === track.id && <span aria-hidden="true">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <button
             className="pc-btn"
             type="button"

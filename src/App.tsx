@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import './App.css';
 import AppFooter from './components/AppFooter';
@@ -32,6 +32,8 @@ function RouteFallback() {
 
 function AppShell() {
   const location = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+  const lastRouteRef = useRef<string | null>(null);
   const screen = location.pathname === '/'
     ? 'home'
     : location.pathname === '/search'
@@ -40,11 +42,23 @@ function AppShell() {
         ? 'watch'
         : 'notfound';
 
+  useLayoutEffect(() => {
+    const routeKey = `${location.pathname}${location.search}`;
+    if (lastRouteRef.current === null) {
+      lastRouteRef.current = routeKey;
+      return;
+    }
+    if (lastRouteRef.current === routeKey) return;
+    lastRouteRef.current = routeKey;
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    mainRef.current?.focus({ preventScroll: true });
+  }, [location.pathname, location.search]);
+
   return (
     <div className="app" data-screen={screen}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <AppHeader />
-      <main className="app-main" id="main-content" tabIndex={-1}>
+      <main ref={mainRef} className="app-main" id="main-content" tabIndex={-1}>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />

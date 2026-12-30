@@ -7,7 +7,7 @@ export default function AppFooter() {
       <span>A quieter way to watch YouTube.</span>
       <span className="app-footer-note">
         <LockIcon className="ic--xs" />
-        History stays on this device
+        History is stored on this device
       </span>
     </footer>
   );

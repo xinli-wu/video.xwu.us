@@ -6,7 +6,7 @@ Frontend for **uTube**, a small YouTube search/watch app. It talks to the API in
 
 - [Vite](https://vite.dev) + [React 19](https://react.dev) + TypeScript
 - [React Router 7](https://reactrouter.com)
-- [Video.js 8](https://videojs.com) (pinned to the v8 legacy line, which is maintained with security fixes through 2028; the `video.js@10` package contains no player itself and has a different API)
+- Native HTML5 `<video>` with custom controls and WebVTT caption track selection
 - Custom design tokens and CSS (warm paper light theme, charcoal dark theme, fixed cinema player surround)
 - Search via the YouTube Data API (proxied by the backend), local search history and resume state in `localStorage`
 
@@ -14,7 +14,7 @@ Frontend for **uTube**, a small YouTube search/watch app. It talks to the API in
 
 - `/` — home page with search, ideas, recent searches and a local "Continue watching" card
 - `/search?q=...` — search results grid/list of lightweight cards with channel, views, date and duration metadata; "More results" pages through the API
-- `/watch?v=...&q=...` — watch page with a cinema-skinned Video.js player, metadata, Copy link / Open on YouTube actions and an "Up next" rail from the source search
+- `/watch?v=...&q=...` — watch page with a cinema-skinned native player, selectable captions, metadata, Copy link / Open on YouTube actions and an "Up next" rail from the source search
 - Search suggestions with keyboard navigation, persisted light/dark theme (system-first), and a catch-all 404 route
 - No feed, autoplay, comments, or voice input
 

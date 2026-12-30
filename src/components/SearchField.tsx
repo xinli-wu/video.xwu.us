@@ -10,7 +10,7 @@ import {
 import { useNavigate } from 'react-router';
 import { searchPath } from '../lib/links';
 import {
-  clearRecents,
+  clearSearchHistory,
   removeRecent,
   useRecents,
 } from '../lib/storage';
@@ -53,6 +53,7 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const popId = useId();
+  const listboxId = `${popId}-listbox`;
 
   const rows = buildRows(value, recents);
   const isOpen = open && rows.length > 0;
@@ -75,6 +76,11 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || safeActive < 0) return;
+    document.getElementById(`${popId}-opt-${safeActive}`)?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, popId, safeActive]);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -165,8 +171,9 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
   };
 
   const handleClearAll = () => {
-    clearRecents();
+    clearSearchHistory();
     setActiveIndex(0);
+    inputRef.current?.focus();
     if (!draft) setOpen(false);
   };
 
@@ -194,8 +201,9 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
           aria-label="Search YouTube"
           role="combobox"
           aria-autocomplete="list"
+          aria-haspopup="listbox"
           aria-expanded={isOpen}
-          aria-controls={popId}
+          aria-controls={isOpen ? listboxId : undefined}
           aria-activedescendant={isOpen ? `${popId}-opt-${safeActive}` : undefined}
           enterKeyHint="search"
           autoComplete="off"
@@ -221,7 +229,7 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
         )}
       </div>
       {isOpen && (
-        <div className="search-pop" id={popId}>
+        <div className="search-pop">
           <div className="pop-panel">
             <div className="pop-head">
               <span className="pop-title">{draft ? 'Suggestions' : 'Recent searches'}</span>
@@ -233,6 +241,7 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
             </div>
             <div
               className="suggest-list"
+              id={listboxId}
               role="listbox"
               aria-label={draft ? 'Suggestions' : 'Recent searches'}
             >
@@ -245,12 +254,12 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
                     key={`${row.type}-${row.value}`}
                     onMouseEnter={() => setActiveIndex(index)}
                   >
-                    <button
+                    <div
                       className="suggest-main"
-                      type="button"
                       role="option"
                       id={`${popId}-opt-${index}`}
                       aria-selected={active}
+                      onMouseDown={(event) => event.preventDefault()}
                       onClick={() => runSearch(row.value)}
                     >
                       <span className="s-icon">
@@ -261,7 +270,7 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
                           ? <>Search for <em>“{row.value}”</em></>
                           : row.value}
                       </span>
-                    </button>
+                    </div>
                     {row.type === 'recent' && (
                       <button
                         className="s-remove"
@@ -271,6 +280,7 @@ export default function SearchField({ variant = 'compact', syncValue = '' }: Sea
                           event.preventDefault();
                           event.stopPropagation();
                           removeRecent(row.value);
+                          inputRef.current?.focus();
                         }}
                       >
                         <XIcon />

@@ -34,9 +34,17 @@ export interface VideoFormat {
   height?: number;
 }
 
+export interface CaptionTrack {
+  id: string;
+  language: string;
+  label: string;
+  kind: 'manual' | 'auto';
+}
+
 export interface ResolveResponse {
   info: VideoInfo;
   format: VideoFormat | null;
+  captions: CaptionTrack[];
 }
 
 export interface ResumeState {

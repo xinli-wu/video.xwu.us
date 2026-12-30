@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ResumeState } from '../types';
 import { MAX_RECENT_SEARCHES } from './constants';
+import { clearLastSearch } from './searchCache';
 
 const RECENTS_KEY = 'utube.recents';
 const RESUME_KEY = 'utube.resume';
@@ -130,6 +131,12 @@ export function removeRecent(value: string): void {
 
 export function clearRecents(): void {
   writeRecents([]);
+}
+
+export function clearSearchHistory(): void {
+  clearRecents();
+  removeStored(LAST_QUERY_KEY);
+  clearLastSearch();
 }
 
 export function useRecents(): string[] {
