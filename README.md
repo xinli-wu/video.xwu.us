@@ -1,70 +1,52 @@
-# Getting Started with Create React App
+# video.xwu.us
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Frontend for **uTube**, a small YouTube search/watch app. It talks to the API in the sibling repo [`api.video.xwu.us`](../api.video.xwu.us).
 
-## Available Scripts
+## Stack
 
-In the project directory, you can run:
+- [Vite](https://vite.dev) + [React 19](https://react.dev) + TypeScript
+- [MUI](https://mui.com) (Material UI 9) with light/dark theme switch
+- [React Router 7](https://reactrouter.com)
+- [Video.js 8](https://videojs.com) (pinned to the v8 legacy line, which is maintained with security fixes through 2028; the `video.js@10` package contains no player itself and has a different API)
+- Search via the YouTube Data API (proxied by the backend), voice input via the Web Speech API, search history in `localStorage`
 
-### `yarn start`
+## Features
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+- `/` — home page with logo and search box (text or voice input)
+- `/search?q=...` — search results grid of playable video cards
+- `/watch?v=...` — watch page with Video.js player
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+## Development
 
-### `yarn test`
+Requirements: Node.js >= 22 and pnpm. The API must be running (default `http://localhost:4000`).
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```sh
+pnpm install
+pnpm dev
+```
 
-### `yarn build`
+Vite serves the app at <http://localhost:5173>.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+### Environment variables
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Vite only exposes variables prefixed with `VITE_` to the client. Copy `.env.example` to `.env.local` and adjust as needed:
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+| Variable | Example | Description |
+| --- | --- | --- |
+| `VITE_API_HOST` | `http://localhost` | API origin |
+| `VITE_API_PORT` | `4000` | API port |
 
-### `yarn eject`
+The base URL used by the app is `${VITE_API_HOST}:${VITE_API_PORT}/yt`.
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+## Scripts
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Start the Vite dev server with HMR |
+| `pnpm build` | Typecheck and build the production bundle to `dist/` |
+| `pnpm preview` | Preview the production build locally |
+| `pnpm typecheck` | Run `tsc --noEmit` |
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+## Deployment
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `yarn build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+`pnpm build` outputs static files to `dist/`. Serve `dist/` with an SPA fallback (all routes → `index.html`).
