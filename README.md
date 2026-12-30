@@ -51,4 +51,4 @@ The base URL used by the app is `${VITE_API_HOST}:${VITE_API_PORT}/yt`.
 
 ## Deployment
 
-`pnpm build` outputs static files to `dist/`. Serve `dist/` with an SPA fallback (all routes → `index.html`).
+`pnpm build` outputs static files to `dist/`. The included `vercel.json` sets the output directory to `dist` and adds the SPA fallback (all routes → `index.html`) needed by `/search` and `/watch`.
