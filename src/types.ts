@@ -45,6 +45,7 @@ export interface ResolveResponse {
   info: VideoInfo;
   format: VideoFormat | null;
   captions: CaptionTrack[];
+  playback?: 'native' | 'embed';
 }
 
 export interface ResumeState {
